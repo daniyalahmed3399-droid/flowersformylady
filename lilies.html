@@ -15,7 +15,7 @@
 </style>
 </head>
 <body>
-<nav><a href="?f=bouquet">bouquet</a><a href="?f=lily">lily</a><a href="?f=tulip">tulip</a><a href="?f=rose">rose</a><a href="?f=sunflower">sunflower</a><a href="?f=daisy">daisy</a><a href="?f=orchid">orchid</a><a href="?f=cherry">cherry blossom</a><a href="?f=lotus">lotus</a><a href="?f=hibiscus">hibiscus</a><a href="?f=peony">peony</a><a href="?f=dahlia">dahlia</a><a href="?f=poppy">poppy</a><a href="?f=lavender">lavender</a></nav>
+<nav><a href="?f=bouquet">bouquet</a><a href="?f=lily">lily</a><a href="?f=tulip">tulip</a><a href="?f=rose">rose</a><a href="?f=sunflower">sunflower</a><a href="?f=daisy">daisy</a><a href="?f=orchid">orchid</a><a href="?f=cherry">cherry blossom</a><a href="?f=sakura">cherry tree</a><a href="?f=lotus">lotus</a><a href="?f=hibiscus">hibiscus</a><a href="?f=peony">peony</a><a href="?f=dahlia">dahlia</a><a href="?f=poppy">poppy</a><a href="?f=lavender">lavender</a></nav>
 <canvas id="gl"></canvas>
 <script>
 
@@ -38,7 +38,7 @@ const LIGHT = norm([-0.35, 0.55, 0.78]);
 const lit = n => Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]);
 const tone = (c, s) => [Math.min(1, c[0] * s), Math.min(1, c[1] * s), Math.min(1, c[2] * s)];
 
-const PTS = [], HAIR = [], CONN = [];
+const PTS = [], HAIR = [], CONN = [], FALL = [];
 const surfSamples = [];
 function put(arr, p, c, v, seed, flag) { arr.push(p[0], p[1], p[2], c[0], c[1], c[2], v[0], v[1], v[2], seed, flag); }
 
@@ -124,13 +124,14 @@ const PAL = {
     leafD: [0.16, 0.28, 0.16], leafL: [0.42, 0.55, 0.40] },
   bouquet: {},
 };
+PAL.sakura = { ...PAL.cherry };
 const BASE = { ...C };
 function usePal(k) { for (const key in C) delete C[key]; Object.assign(C, BASE, PAL[k]); }
 function tint(over, fn) { const save = { ...C }; Object.assign(C, over); fn(); for (const key in C) delete C[key]; Object.assign(C, save); }
 
 const q = new URLSearchParams(location.search).get('f'), KIND = PAL[q] ? q : 'lily';
 usePal(KIND);
-document.title = (KIND === 'cherry' ? 'Cherry Blossom' : KIND[0].toUpperCase() + KIND.slice(1)) + ' Point-Lines';
+document.title = ({ cherry: 'Cherry Blossom', sakura: 'Cherry Tree' }[KIND] || KIND[0].toUpperCase() + KIND.slice(1)) + ' Point-Lines';
 const onLink = document.querySelector(`nav a[href="?f=${KIND}"]`); onLink.className = 'on'; onLink.scrollIntoView({ inline: 'center', block: 'nearest' });
 
 function addPetal(fr, o, mode, nPts, nHair) {
@@ -500,6 +501,66 @@ function addStem(a, ctrl, b, rad, count = 4200) {
   }
 }
 
+// whole cherry tree: tapered bark segments split recursively, blossom clouds at the twigs, petals falling on a loop
+const GROUND = -2.1;
+function addBark(a, b, r0, r1) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d), Z = norm(d);
+  let X = cross(Z, [0, 0, 1]); if (Math.hypot(...X) < 1e-3) X = [1, 0, 0]; X = norm(X); const Y = cross(Z, X);
+  const n = clamp(len * (r0 + r1) * 22000, 40, 7000) * DENS | 0;
+  for (let i = 0; i < n; i++) {
+    const t = rand(), th = rnd(0, TAU), r = r0 + (r1 - r0) * t;
+    const nn = [0, 1, 2].map(k => X[k] * Math.cos(th) + Y[k] * Math.sin(th));
+    const p = [0, 1, 2].map(k => a[k] + d[k] * t + nn[k] * r);
+    const band = ((t * len * 30 + Math.sin(th * 3) * 0.3) % 1 + 1) % 1;   // cherry bark has pale horizontal bands
+    let c = mix3([0.20, 0.12, 0.09], [0.36, 0.24, 0.18], rand() * 0.6);
+    if (band < 0.07) c = mix3(c, [0.55, 0.45, 0.38], 0.6);
+    put(PTS, p, tone(c, (0.3 + 0.85 * lit(nn)) * rnd(0.85, 1.15)), [0, 0, 0], rand(), 0);
+    if (i % 60 === 0) surfSamples.push(p);
+  }
+}
+function addSakuraCloud(tip, R) {
+  for (let m = 0; m < 18; m++) {
+    const c = [tip[0] + rnd(-1, 1) * R, tip[1] + rnd(-0.6, 0.8) * R, tip[2] + rnd(-1, 1) * R];
+    const N = norm([rnd(-1, 1), rnd(-0.2, 1), rnd(-0.3, 1)]), X = norm(cross(N, [0.3, 1, 0.2])), Y = cross(N, X);
+    const s = rnd(0.028, 0.042), pinkness = rand();
+    for (let k = 0; k < 70 * DENS; k++) {
+      const th = rnd(0, TAU), rm = s * (0.55 + 0.45 * Math.abs(Math.cos(2.5 * th))), r = rm * Math.sqrt(rand());   // five lobes
+      const p = [0, 1, 2].map(i => c[i] + (X[i] * Math.cos(th) + Y[i] * Math.sin(th)) * r + N[i] * 0.25 * r * r / s);
+      const col = r < 0.22 * s ? mix3([0.9, 0.25, 0.45], [1, 0.85, 0.4], rand()) : mix3(mix3(C.crimson, C.pale, pinkness * 0.7), C.pale, r / rm * 0.6);
+      put(PTS, p, tone(col, (0.55 + 0.6 * lit(N[2] < 0 ? N.map(x => -x) : N)) * rnd(0.85, 1.15)), [0, 0, 0], rand(), 0);
+    }
+    if (m % 3 === 0) surfSamples.push(c);
+  }
+}
+function buildTree() {
+  const tips = [];
+  const grow = (p, dir, len, rad, depth) => {
+    const end = add(p, dir.map(x => x * len));
+    addBark(p, end, rad, rad * 0.72);
+    if (depth === 0) { tips.push(end); return; }
+    const kids = depth >= 5 ? 2 : rand() < 0.6 ? 2 : 3, sp = depth >= 5 ? 0.2 : 0.75, fan = depth >= 5 ? 1.0 : 0.5;
+    for (let i = 0; i < kids; i++)                    // the first splits fan out evenly so the crown stays balanced over the trunk
+      grow(end, norm([dir[0] * 0.6 + rnd(-sp, sp) + (i - (kids - 1) / 2) * fan, dir[1] + rnd(-0.1, 0.35), dir[2] + rnd(-sp, sp) * 0.6]), len * rnd(0.7, 0.82), rad * 0.7, depth - 1);
+    if (depth <= 2) tips.push(end);                   // blossom crowds the inner twigs too, not only the very ends
+  };
+  grow([0.05, GROUND, -0.2], [0.04, 1, 0], 1.0, 0.12, 6);
+  for (const tp of tips) addSakuraCloud(tp, 0.16);
+  for (let i = 0; i < 9000 * DENS; i++) {             // ground: grass with fallen petals
+    const a = rnd(0, TAU), r = 1.6 * Math.sqrt(rand()), petal = rand() < 0.5;
+    const c = petal ? mix3(C.pink, C.pale, rand()) : mix3([0.08, 0.2, 0.06], [0.25, 0.42, 0.14], rand());
+    put(PTS, [0.05 + r * Math.cos(a), GROUND + rnd(0, 0.015), -0.2 + 0.5 * r * Math.sin(a)], tone(c, rnd(0.5, 1)), [0, 0, 0], rand(), 0);
+  }
+  for (let i = 0; i < 320; i++) {                     // falling petals (and a few leaves): shader animates them, see uFall
+    const tp = tips[rand() * tips.length | 0], leaf = rand() < 0.15, seed = rand(), phase = rand();
+    const start = [tp[0] + rnd(-.15, .15), tp[1], tp[2] + rnd(-.15, .15)];
+    const col = leaf ? mix3([0.25, 0.5, 0.15], [0.5, 0.65, 0.2], rand()) : mix3(C.pink, C.pale, rand()), ln = leaf ? 0.045 : 0.026;
+    for (let k = 0; k < 16; k++) {
+      const u = rnd(-1, 1), v = rnd(-1, 1) * Math.sqrt(1 - u * u);
+      put(FALL, start, tone(col, rnd(0.8, 1.15)), [u * ln, v * 0.018, 0], seed, phase);
+    }
+  }
+}
+
 // faint floating pollen/dust around a flower head
 function addDust(c, L) {
   for (let i = 0; i < 160; i++) {
@@ -524,7 +585,9 @@ const stemTo = (f, root) => { const ax = norm(f.a); addStem(f.c, [f.c[0] - ax[0]
 function buildScene() {
   const root = [0.12, -2.5, -0.35];
   const bud = { c: [0.34, 1.2, -0.3], a: [0.25, 0.95, 0.15], L: 0.72 };
-  if (KIND === 'bouquet') {
+  if (KIND === 'sakura') {
+    buildTree();
+  } else if (KIND === 'bouquet') {
     const S = [
       { k: 'lily', c: [-0.58, 0.88, 0.0], a: [-0.7, 0.3, 0.6], L: 1.0 },
       { k: 'tulip', c: [0.62, 0.8, 0.0], a: [0.5, 0.5, 0.6], L: 0.72 },
@@ -589,7 +652,7 @@ buildScene();
 
 const VS = `
 attribute vec3 aPos, aCol, aVec; attribute vec2 aSF;
-uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair;
+uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair, uFall, uGround;
 varying vec4 vC;
 vec3 flow(vec3 p, float t){
   return vec3(
@@ -598,8 +661,18 @@ vec3 flow(vec3 p, float t){
     sin(p.x*2.9 + p.y*1.1 + t*0.43) + 0.6*sin(p.y*2.5 - t*0.52));
 }
 void main(){
-  float s = aSF.x, tip = aSF.y;
+  float s = aSF.x, tip = aSF.y, fade = 1.0;
   vec3 p = aPos;
+  if (uFall > 0.5) {
+    // falling petal: aPos = start on a branch, aSF.y = phase in the loop, aVec = this dot's offset within the petal
+    float D = aPos.y - uGround, d = mod(tip * D + uT * (0.16 + 0.14 * s), D), k = d / D;
+    float a = uT * (1.2 + 2.2 * s) + s * 40.0, b = a * 0.73;
+    vec3 o = vec3(aVec.x * cos(a) - aVec.y * sin(a), aVec.x * sin(a) + aVec.y * cos(a), 0.0);
+    o = vec3(o.x, o.y * cos(b), o.y * sin(b));
+    p = vec3(aPos.x + 0.35 * k + 0.12 * sin(uT * 0.9 + s * 37.0) + 0.06 * sin(uT * 2.3 + s * 11.0), aPos.y - d, aPos.z + 0.15 * sin(uT * 0.7 + s * 23.0)) + o;
+    fade = smoothstep(0.0, 0.08, k) * (1.0 - smoothstep(0.85, 1.0, k));   // hides the jump back to the branch
+    tip = 0.0;
+  }
   p += 0.045 * flow(p, uT);                                   // slow breathing wobble
   p += 0.012 * flow(p*3.7 + 4.0, uT*1.9);                     // finer ripple over the surface
   p += 0.0035 * vec3(sin(uT*2.3 + s*90.0), cos(uT*2.9 + s*70.0), sin(uT*1.7 + s*50.0));  // grain shimmer
@@ -610,7 +683,7 @@ void main(){
   float w = 6.0 - q.z;
   gl_Position = vec4(q.x*uF/uAsp, (q.y + 0.22)*uF, (-q.z*0.15 - uBias)*w, w);
   gl_PointSize = uPs * 6.0 / w;
-  vC = vec4(aCol, uAlpha * (1.0 - 0.45*tip));
+  vC = vec4(aCol, uAlpha * fade * (1.0 - 0.45*tip));
 }`;
 const FS = `precision mediump float; varying vec4 vC; void main(){ gl_FragColor = vC; }`;
 function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
@@ -618,10 +691,11 @@ const prog = gl.createProgram();
 gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(prog); gl.useProgram(prog);
 const loc = {}; for (const n of ['aPos', 'aCol', 'aVec', 'aSF']) loc[n] = gl.getAttribLocation(prog, n);
-const U = {}; for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair']) U[n] = gl.getUniformLocation(prog, n);
+const U = {}; for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair', 'uFall', 'uGround']) U[n] = gl.getUniformLocation(prog, n);
 
 function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; }
-const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN) };
+const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN), fall: buf(FALL) };
+gl.uniform1f(U.uGround, GROUND);
 function bind(o) {
   gl.bindBuffer(gl.ARRAY_BUFFER, o.b); const S = 44;
   gl.enableVertexAttribArray(loc.aPos); gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, S, 0);
@@ -670,6 +744,11 @@ function frameLoop(now) {
   bind(B.conn); gl.drawArrays(gl.LINES, 0, B.conn.n);
   gl.uniform1f(U.uAlpha, 0.7); gl.uniform1f(U.uBias, 0.004);
   bind(B.hair); gl.drawArrays(gl.LINES, 0, B.hair.n);
+  if (B.fall.n) {
+    gl.uniform1f(U.uFall, 1); gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uBias, 0);
+    bind(B.fall); gl.drawArrays(gl.POINTS, 0, B.fall.n);
+    gl.uniform1f(U.uFall, 0);
+  }
   requestAnimationFrame(frameLoop);
 }
 requestAnimationFrame(frameLoop);
