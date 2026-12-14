@@ -707,24 +707,52 @@ const BG = KIND !== 'sakura' ? null : (() => {
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
       return mix(mix(hash(i), hash(i+vec2(1.0,0.0)), f.x), mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), f.x), f.y); }
+    float fbm(vec2 p){ float v = 0.0, a = 0.5; mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+      for (int i = 0; i < 4; i++){ v += a * noise(p); p = r * p * 2.03 + 11.0; a *= 0.5; } return v; }
+    const vec3 HAZE = vec3(0.72, 0.84, 0.94);
+    // one forested hill layer; sc = texture scale (bigger = farther), far = how much air sits in front of it
+    vec3 hill(vec2 q, float h, float y, float sc, float far){
+      float tex = 0.75 * fbm(q * sc) + 0.25 * noise(mat2(0.8, -0.6, 0.6, 0.8) * q * sc * 5.0);   // + fine leaf grain
+      vec3 g = mix(vec3(0.05, 0.17, 0.06), vec3(0.34, 0.52, 0.18), tex);
+      g = mix(g, vec3(0.58, 0.52, 0.28), 0.4 * smoothstep(0.56, 0.7, fbm(q * sc * 0.2 + 3.0)));   // dry winter patches
+      g = mix(g, vec3(0.95, 0.62, 0.76), 0.8 * smoothstep(0.86, 0.9, noise(q * sc * 1.6 + 19.0)) * smoothstep(0.5, 0.7, noise(q * sc * 0.15 + 5.0)));  // other cherry trees in bloom
+      g *= 0.66 + 0.44 * smoothstep(h - 0.14, h, y);                                     // sunlit ridgeline, shaded valleys
+      return mix(g, HAZE, far);
+    }
     void main(){
       float x = (vUv.x - 0.5) * uAsp, y = vUv.y, hz = 0.36;
       vec3 col = mix(vec3(0.68, 0.85, 0.97), vec3(0.10, 0.42, 0.86), smoothstep(hz, 1.0, y));
+      col += vec3(1.0, 0.95, 0.85) * 0.18 * exp(-3.0 * length(vec2(x - 0.55 * uAsp, y - 1.05)));   // sun glow, top right
+      // slow drifting cumulus, thinning near the horizon; shaded undersides give them volume
+      float cl = fbm(vec2(x * 1.6 + uT * 0.006 + uMx * 0.01, y * 4.5));
+      float cm = smoothstep(0.45, 0.72, cl) * smoothstep(hz + 0.04, hz + 0.3, y);
+      col = mix(col, mix(vec3(0.80, 0.86, 0.94), vec3(1.0), smoothstep(0.55, 0.8, fbm(vec2(x * 1.6 + uT * 0.006 + uMx * 0.01, y * 4.5 + 0.08)))), cm * 0.8);
       float xm = x + uMx * 0.03;                                    // far layers move less: parallax with the drag
       float mtn = hz + 0.075 * exp(-pow((xm + 0.15) * 3.2, 2.0)) + 0.025 * exp(-pow((xm - 0.35) * 5.0, 2.0));
-      col = mix(col, mix(vec3(0.46, 0.56, 0.62), vec3(0.32, 0.42, 0.42), clamp((mtn - y) * 14.0, 0.0, 1.0)), smoothstep(mtn + 0.002, mtn - 0.002, y));
+      vec3 mc = mix(vec3(0.46, 0.56, 0.62), vec3(0.32, 0.42, 0.42), clamp((mtn - y) * 14.0, 0.0, 1.0));
+      mc *= 0.86 + 0.28 * fbm(vec2(xm * 18.0, y * 9.0 - xm * 6.0));                // gullies and rock faces
+      col = mix(col, mix(mc, HAZE, 0.3), smoothstep(mtn + 0.002, mtn - 0.002, y));
+      // sea: wave texture squeezed toward the horizon gives perspective, glints scatter on it
+      float dz = 1.0 / (hz - y + 0.03);
       vec3 sea = mix(vec3(0.05, 0.27, 0.62), vec3(0.16, 0.44, 0.80), smoothstep(hz - 0.09, hz, y));
-      sea += 0.08 * step(0.96, sin(x * 90.0 + uT * 0.8 + sin(y * 200.0))) * smoothstep(hz - 0.1, hz, y);   // glints
+      sea *= 0.9 + 0.18 * noise(vec2(x * dz * 6.0, dz * 2.5 + uT * 0.25));
+      sea += 0.1 * step(0.97, noise(vec2(x * dz * 14.0 + uT * 0.4, dz * 6.0))) * smoothstep(hz - 0.12, hz, y);
+      sea = mix(sea, HAZE, 0.5 * smoothstep(hz - 0.025, hz, y));                      // haze line at the horizon
       col = mix(col, sea, smoothstep(hz + 0.002, hz - 0.002, y));               // sea covers everything below the horizon
+      // far headland across the bay (right), mostly haze
+      float xf = x + uMx * 0.05;
+      float hf = hz - 0.01 + (0.035 + 0.01 * ridge(xf, 6.0, 1.0)) * smoothstep(0.15, 0.55, xf);
+      if (y < hf + 0.004) col = mix(col, hill(vec2(xf, y), hf, y, 140.0, 0.55), smoothstep(hf + 0.003, hf - 0.003, y));
+      // mid hills; a small noise on the crest makes it a line of treetops, not a smooth curve
       float xh = x + uMx * 0.08;
       float h = max(0.25 + 0.06 * ridge(xh, 2.2, 0.4) + 0.16 * smoothstep(0.15, -0.9, xh), 0.18 + 0.05 * ridge(xh, 1.7, 2.1) + 0.14 * smoothstep(0.05, 0.9, xh));
-      vec2 q = vec2(xh, y);
-      mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);                                     // rotated octaves hide the noise grid
-      float tex = 0.5 * noise(q * 45.0) + 0.3 * noise(rot * q * 110.0 + 7.0) + 0.2 * noise(rot * rot * q * 260.0);   // lumpy forest canopy
-      vec3 g = mix(vec3(0.07, 0.20, 0.07), vec3(0.32, 0.50, 0.17), tex);
-      g = mix(g, vec3(0.58, 0.52, 0.28), 0.45 * smoothstep(0.62, 0.8, noise(q * 9.0 + 3.0)));   // dry winter patches
-      g *= 0.72 + 0.38 * smoothstep(h - 0.15, h, y);                                     // sunlit ridgeline
-      col = mix(col, g, smoothstep(h + 0.003, h - 0.003, y));
+      h += 0.006 * (noise(vec2(xh * 140.0, 0.5)) - 0.5);
+      if (y < h + 0.004) col = mix(col, hill(vec2(xh, y), h, y, 70.0, 0.12 * smoothstep(h - 0.25, h, y)), smoothstep(h + 0.003, h - 0.003, y));
+      // near slope at the bottom: biggest texture, richest colour, moves the most
+      float xn = x + uMx * 0.15;
+      float hn = 0.09 + 0.035 * ridge(xn, 1.4, 4.0) + 0.05 * smoothstep(0.3, -0.9, xn) + 0.01 * (noise(vec2(xn * 70.0, 2.5)) - 0.5);
+      if (y < hn + 0.004) col = mix(col, hill(vec2(xn, y), hn, y, 38.0, 0.0) * 0.92, smoothstep(hn + 0.003, hn - 0.003, y));
+      col *= 1.0 - 0.22 * pow(length((vUv - 0.5) * vec2(1.0, 0.8)) * 1.4, 2.5);   // soft vignette pulls the eye to the tree
       gl_FragColor = vec4(col, 1.0);
     }`));
   gl.linkProgram(p);
