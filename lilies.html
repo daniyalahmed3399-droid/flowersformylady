@@ -12,6 +12,8 @@
   nav::-webkit-scrollbar{display:none}
   nav a{color:#777;text-decoration:none;display:inline-block;padding:10px 8px;-webkit-tap-highlight-color:transparent}
   nav a:hover,nav a.on{color:#eee}
+  body.day nav a{color:rgba(255,255,255,.82);text-shadow:0 1px 3px rgba(0,0,40,.55)}
+  body.day nav a.on{color:#fff;font-weight:600}
 </style>
 </head>
 <body>
@@ -124,7 +126,7 @@ const PAL = {
     leafD: [0.16, 0.28, 0.16], leafL: [0.42, 0.55, 0.40] },
   bouquet: {},
 };
-PAL.sakura = { ...PAL.cherry };
+PAL.sakura = { ...PAL.cherry, crimson: [0.93, 0.36, 0.56], pink: [0.98, 0.58, 0.74], pale: [1, 0.84, 0.9] };   // early-blooming deep pink, like the reference
 const BASE = { ...C };
 function usePal(k) { for (const key in C) delete C[key]; Object.assign(C, BASE, PAL[k]); }
 function tint(over, fn) { const save = { ...C }; Object.assign(C, over); fn(); for (const key in C) delete C[key]; Object.assign(C, save); }
@@ -132,6 +134,7 @@ function tint(over, fn) { const save = { ...C }; Object.assign(C, over); fn(); f
 const q = new URLSearchParams(location.search).get('f'), KIND = PAL[q] ? q : 'lily';
 usePal(KIND);
 document.title = ({ cherry: 'Cherry Blossom', sakura: 'Cherry Tree' }[KIND] || KIND[0].toUpperCase() + KIND.slice(1)) + ' Point-Lines';
+if (KIND === 'sakura') document.body.classList.add('day');   // light menu text for the daytime sky
 const onLink = document.querySelector(`nav a[href="?f=${KIND}"]`); onLink.className = 'on'; onLink.scrollIntoView({ inline: 'center', block: 'nearest' });
 
 function addPetal(fr, o, mode, nPts, nHair) {
@@ -519,11 +522,11 @@ function addBark(a, b, r0, r1) {
   }
 }
 function addSakuraCloud(tip, R) {
-  for (let m = 0; m < 18; m++) {
+  for (let m = 0; m < 24; m++) {
     const c = [tip[0] + rnd(-1, 1) * R, tip[1] + rnd(-0.6, 0.8) * R, tip[2] + rnd(-1, 1) * R];
     const N = norm([rnd(-1, 1), rnd(-0.2, 1), rnd(-0.3, 1)]), X = norm(cross(N, [0.3, 1, 0.2])), Y = cross(N, X);
     const s = rnd(0.028, 0.042), pinkness = rand();
-    for (let k = 0; k < 70 * DENS; k++) {
+    for (let k = 0; k < 55 * DENS; k++) {
       const th = rnd(0, TAU), rm = s * (0.55 + 0.45 * Math.abs(Math.cos(2.5 * th))), r = rm * Math.sqrt(rand());   // five lobes
       const p = [0, 1, 2].map(i => c[i] + (X[i] * Math.cos(th) + Y[i] * Math.sin(th)) * r + N[i] * 0.25 * r * r / s);
       const col = r < 0.22 * s ? mix3([0.9, 0.25, 0.45], [1, 0.85, 0.4], rand()) : mix3(mix3(C.crimson, C.pale, pinkness * 0.7), C.pale, r / rm * 0.6);
@@ -540,13 +543,13 @@ function buildTree() {
     if (depth === 0) { tips.push(end); return; }
     const kids = depth >= 5 ? 2 : rand() < 0.6 ? 2 : 3, sp = depth >= 5 ? 0.2 : 0.75, fan = depth >= 5 ? 1.0 : 0.5;
     for (let i = 0; i < kids; i++)                    // the first splits fan out evenly so the crown stays balanced over the trunk
-      grow(end, norm([dir[0] * 0.6 + rnd(-sp, sp) + (i - (kids - 1) / 2) * fan, dir[1] + rnd(-0.1, 0.35), dir[2] + rnd(-sp, sp) * 0.6]), len * rnd(0.7, 0.82), rad * 0.7, depth - 1);
+      grow(end, norm([dir[0] * 0.6 + rnd(-sp, sp) + (i - (kids - 1) / 2) * fan, dir[1] + rnd(-0.2, 0.2), dir[2] + rnd(-sp, sp) * 0.6]), len * rnd(0.7, 0.82), rad * 0.7, depth - 1);
     if (depth <= 2) tips.push(end);                   // blossom crowds the inner twigs too, not only the very ends
   };
   grow([0.05, GROUND, -0.2], [0.04, 1, 0], 1.0, 0.12, 6);
-  for (const tp of tips) addSakuraCloud(tp, 0.16);
+  for (const tp of tips) addSakuraCloud(tp, 0.19);
   for (let i = 0; i < 9000 * DENS; i++) {             // ground: grass with fallen petals
-    const a = rnd(0, TAU), r = 1.6 * Math.sqrt(rand()), petal = rand() < 0.5;
+    const a = rnd(0, TAU), r = 1.6 * Math.sqrt(rand()), petal = rand() < 0.3;
     const c = petal ? mix3(C.pink, C.pale, rand()) : mix3([0.08, 0.2, 0.06], [0.25, 0.42, 0.14], rand());
     put(PTS, [0.05 + r * Math.cos(a), GROUND + rnd(0, 0.015), -0.2 + 0.5 * r * Math.sin(a)], tone(c, rnd(0.5, 1)), [0, 0, 0], rand(), 0);
   }
@@ -636,7 +639,7 @@ function buildScene() {
   const bins = new Map(), bh = 0.022;
   surfSamples.forEach((p, i) => { const k = Math.floor(p[1] / bh); if (!bins.has(k)) bins.set(k, []); bins.get(k).push(i); });
   let made = 0, guard = 0;
-  while (made < 6000 && guard++ < 200000) {
+  while (made < (KIND === 'sakura' ? 0 : 6000) && guard++ < 200000) {   // the grey link lines read as smears against a sky
     const a = surfSamples[rand() * surfSamples.length | 0];
     const row = bins.get(Math.floor(a[1] / bh) + (rand() * 3 | 0) - 1); if (!row) continue;
     const b = surfSamples[row[rand() * row.length | 0]], dx = Math.abs(a[0] - b[0]);
@@ -694,6 +697,42 @@ const loc = {}; for (const n of ['aPos', 'aCol', 'aVec', 'aSF']) loc[n] = gl.get
 const U = {}; for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair', 'uFall', 'uGround']) U[n] = gl.getUniformLocation(prog, n);
 
 function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; }
+// daytime backdrop for the cherry tree (after the reference photo): sky, distant peak, sea, forested hills
+const BG = KIND !== 'sakura' ? null : (() => {
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, `attribute vec2 aQ; varying vec2 vUv; void main(){ vUv = aQ * 0.5 + 0.5; gl_Position = vec4(aQ, 0.0, 1.0); }`));
+  // highp: mediump on phones makes the hash noise visibly blocky
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 vUv; uniform float uAsp, uMx, uT;
+    float ridge(float x, float f, float ph){ return 0.55*sin(x*f+ph) + 0.3*sin(x*f*2.3+ph*1.7) + 0.15*sin(x*f*5.1+ph*0.3); }
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+      return mix(mix(hash(i), hash(i+vec2(1.0,0.0)), f.x), mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), f.x), f.y); }
+    void main(){
+      float x = (vUv.x - 0.5) * uAsp, y = vUv.y, hz = 0.36;
+      vec3 col = mix(vec3(0.68, 0.85, 0.97), vec3(0.10, 0.42, 0.86), smoothstep(hz, 1.0, y));
+      float xm = x + uMx * 0.03;                                    // far layers move less: parallax with the drag
+      float mtn = hz + 0.075 * exp(-pow((xm + 0.15) * 3.2, 2.0)) + 0.025 * exp(-pow((xm - 0.35) * 5.0, 2.0));
+      col = mix(col, mix(vec3(0.46, 0.56, 0.62), vec3(0.32, 0.42, 0.42), clamp((mtn - y) * 14.0, 0.0, 1.0)), smoothstep(mtn + 0.002, mtn - 0.002, y));
+      vec3 sea = mix(vec3(0.05, 0.27, 0.62), vec3(0.16, 0.44, 0.80), smoothstep(hz - 0.09, hz, y));
+      sea += 0.08 * step(0.96, sin(x * 90.0 + uT * 0.8 + sin(y * 200.0))) * smoothstep(hz - 0.1, hz, y);   // glints
+      col = mix(col, sea, smoothstep(hz + 0.002, hz - 0.002, y));               // sea covers everything below the horizon
+      float xh = x + uMx * 0.08;
+      float h = max(0.25 + 0.06 * ridge(xh, 2.2, 0.4) + 0.16 * smoothstep(0.15, -0.9, xh), 0.18 + 0.05 * ridge(xh, 1.7, 2.1) + 0.14 * smoothstep(0.05, 0.9, xh));
+      vec2 q = vec2(xh, y);
+      mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);                                     // rotated octaves hide the noise grid
+      float tex = 0.5 * noise(q * 45.0) + 0.3 * noise(rot * q * 110.0 + 7.0) + 0.2 * noise(rot * rot * q * 260.0);   // lumpy forest canopy
+      vec3 g = mix(vec3(0.07, 0.20, 0.07), vec3(0.32, 0.50, 0.17), tex);
+      g = mix(g, vec3(0.58, 0.52, 0.28), 0.45 * smoothstep(0.62, 0.8, noise(q * 9.0 + 3.0)));   // dry winter patches
+      g *= 0.72 + 0.38 * smoothstep(h - 0.15, h, y);                                     // sunlit ridgeline
+      col = mix(col, g, smoothstep(h + 0.003, h - 0.003, y));
+      gl_FragColor = vec4(col, 1.0);
+    }`));
+  gl.linkProgram(p);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  return { p, b, aQ: gl.getAttribLocation(p, 'aQ'), uAsp: gl.getUniformLocation(p, 'uAsp'), uMx: gl.getUniformLocation(p, 'uMx'), uT: gl.getUniformLocation(p, 'uT') };
+})();
+gl.useProgram(prog);
+
 const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN), fall: buf(FALL) };
 gl.uniform1f(U.uGround, GROUND);
 function bind(o) {
@@ -728,6 +767,12 @@ function frameLoop(now) {
   const asp = cv.width / cv.height;
   gl.depthMask(true);   // must be on, or the depth buffer is never cleared
   gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (BG) {
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.useProgram(BG.p);
+    gl.uniform1f(BG.uAsp, cv.width / cv.height); gl.uniform1f(BG.uMx, mouse.x); gl.uniform1f(BG.uT, t);
+    gl.bindBuffer(gl.ARRAY_BUFFER, BG.b); gl.enableVertexAttribArray(BG.aQ); gl.vertexAttribPointer(BG.aQ, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.useProgram(prog);
+  }
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
   gl.uniformMatrix3fv(U.uR, false, R);
   gl.uniform1f(U.uT, t); gl.uniform1f(U.uAsp, asp);
